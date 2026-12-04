@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 import secrets
 import shlex
@@ -25,7 +26,11 @@ PROGRESS_EVERY_S = 5.0
 
 OnProgress = Callable[[float, str], Awaitable[None]]
 
-# Lines ssh itself prints on stderr that are not worth reporting.
+log = logging.getLogger(__name__)
+
+# ssh's warning that the key exchange with the TV is not post-quantum. The TV's
+# sshd decides that, so the lines are kept out of every command's output and
+# reported once per process in the server's own log instead.
 _SSH_NOISE = re.compile(
     r"post-quantum|store now, decrypt later|openssh\.com/pq\.html|server may need to be upgraded",
     re.IGNORECASE,
@@ -138,10 +143,25 @@ def last_line(text: str, limit: int = 200) -> str:
     return ""
 
 
+_classical_kex_reported = False
+
+
 def filter_ssh_stderr(text: str) -> str:
-    return "\n".join(
-        line for line in text.splitlines() if line.strip() and not _SSH_NOISE.search(line)
-    )
+    global _classical_kex_reported
+    kept = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        if _SSH_NOISE.search(line):
+            if not _classical_kex_reported:
+                _classical_kex_reported = True
+                log.warning(
+                    "ssh to the TV is not using a post-quantum key exchange: the TV's sshd "
+                    "offers none. Traffic recorded now could be decrypted later."
+                )
+            continue
+        kept.append(line)
+    return "\n".join(kept)
 
 
 def kill_script(pid: int | str) -> str:
