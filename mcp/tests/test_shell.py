@@ -5,6 +5,7 @@ import subprocess
 
 import pytest
 
+from tv_home_mcp import shell
 from tv_home_mcp.server import mcp_names, tool_name
 from tv_home_mcp.shell import (
     MAX_OUTPUT_CHARS,
@@ -112,6 +113,16 @@ def test_filter_ssh_stderr():
         "Connection refused\n"
     )
     assert filter_ssh_stderr(err) == "Connection refused"
+
+
+def test_classical_key_exchange_is_reported_once(caplog, monkeypatch):
+    monkeypatch.setattr(shell, "_classical_kex_reported", False)
+    warning = "** WARNING: connection is not using a post-quantum key exchange algorithm.\n"
+    with caplog.at_level("WARNING", logger="tv_home_mcp.shell"):
+        assert filter_ssh_stderr(warning) == ""
+        assert filter_ssh_stderr(warning) == ""
+        assert filter_ssh_stderr("Connection refused\n") == "Connection refused"
+    assert len([r for r in caplog.records if "post-quantum" in r.getMessage()]) == 1
 
 
 @pytest.mark.parametrize(
